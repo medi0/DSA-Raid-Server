@@ -1,0 +1,62 @@
+import Fastify from "fastify";
+import helmet from "@fastify/helmet";
+import cors from "@fastify/cors";
+import { logger } from "./shared/logger";
+import { errorHandler } from "./gateway/error-handler";
+import { registerAuth } from "./gateway/auth/plugin";
+import { requireAuthenticatedIdentity } from "./gateway/request-context";
+
+/**
+ * Fastify bootstrap: plugin wiring and module registration
+ * (10_Project_Structure.md §5.1).
+ *
+ * Module route registration is added incrementally per
+ * 11_Implementation_Roadmap.md — Phase 1 registers the Identity
+ * module's routes here; Phase 2 adds Roadmap Content; etc.
+ * No module is registered before its phase begins.
+ */
+export function buildServer() {
+  const app = Fastify({ loggerInstance: logger });
+
+  app.register(helmet);
+  app.register(cors, {
+    origin: process.env.WEB_ORIGIN?.split(",") ?? []
+  });
+
+  // Verifies Clerk tokens on every request (ADR-016). Registered
+  // before module routes so verified identity is always available
+  // by the time a module's route handler runs — never trusted from
+  // a client-supplied field, per 06_System_Architecture.md §7.1.
+  app.register(registerAuth);
+
+  app.setErrorHandler(errorHandler);
+
+  app.get("/health", async () => ({ status: "ok" }));
+
+  // Smoke-test route proving Phase 0's exit criterion end-to-end: a
+  // valid Clerk token resolves to a verified identity. Removed once
+  // Phase 1's /users/me route supersedes it.
+  app.get("/health/authenticated", async (request) => {
+    const identity = requireAuthenticatedIdentity(request);
+    return { status: "ok", externalId: identity.externalId };
+  });
+
+  // --- Module registration (populated per roadmap phase) ---
+  // Phase 1: app.register(identityRoutes, { prefix: "/auth" }); ...
+  // Phase 2: roadmap-content routes
+  // Phase 3: progression routes (the core loop)
+  // Phase 4: habit-engine routes
+  // Phase 5: achievements routes
+  // Phase 6: profile routes
+  // Phase 7: social routes
+
+  return app;
+}
+
+if (process.env.NODE_ENV !== "test") {
+  const app = buildServer();
+  const port = Number(process.env.PORT ?? 4000);
+  app.listen({ port, host: "0.0.0.0" }).then(() => {
+    logger.info(`API listening on :${port}`);
+  });
+}

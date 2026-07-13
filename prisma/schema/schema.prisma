@@ -1,0 +1,257 @@
+// DSA Raid — Prisma schema
+// Maps directly to 05_Database.md §4. MVP entities only (per ADR context
+// in 10_Project_Structure.md §2 Guiding Principle 5) — V1.1 placeholder
+// entities (SolveVerification, Guild, GuildMembership, NotificationPreference)
+// are intentionally NOT modeled here yet; see 05_Database.md §4.8/§4.18/§4.19.
+//
+// No business logic lives here — this is the logical shape only.
+// Consequences (cascade rules, XP permanence, etc.) are enforced in the
+// Progression/Habit Engine/Achievements module services, per
+// 06_System_Architecture.md §4.2.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- 4.1 User / 4.2 AccountSettings ----------
+
+enum AccountStatus {
+  active
+  deleted
+  suspended
+}
+
+enum ProfileVisibility {
+  public
+  private
+}
+
+model User {
+  id                String    @id @default(uuid())
+  displayName       String
+  authProviderRef   String    @unique
+  status            AccountStatus @default(active)
+  createdAt         DateTime  @default(now())
+
+  settings          AccountSettings?
+  enrollments       RoadmapEnrollment[]
+  problemProgress   ProblemProgress[]
+  xpLedgerEntries   XPLedgerEntry[]
+  streakState       StreakState?
+  dailyActivity     DailyActivityRecord[]
+  achievements      UserAchievement[]
+  following         Follow[] @relation("Follower")
+  followers         Follow[] @relation("Followee")
+
+  @@map("users")
+}
+
+model AccountSettings {
+  id                 String   @id @default(uuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String   @unique
+  profileVisibility  ProfileVisibility @default(public)
+  publicProfileId    String   @unique @default(uuid())
+
+  @@map("account_settings")
+}
+
+// ---------- 4.3-4.5 Roadmap / Topic / Problem ----------
+
+enum RoadmapActiveFlag {
+  active
+  inactive
+}
+
+model Roadmap {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  active      RoadmapActiveFlag @default(active)
+
+  topics       Topic[]
+  enrollments  RoadmapEnrollment[]
+
+  @@map("roadmaps")
+}
+
+model Topic {
+  id        String   @id @default(uuid())
+  roadmap   Roadmap  @relation(fields: [roadmapId], references: [id])
+  roadmapId String
+  name      String
+  position  Int
+
+  problems  Problem[]
+
+  @@map("topics")
+}
+
+enum DifficultyTier {
+  easy
+  medium
+  hard
+}
+
+model Problem {
+  id           String   @id @default(uuid())
+  topic        Topic    @relation(fields: [topicId], references: [id])
+  topicId      String
+  title        String
+  difficulty   DifficultyTier
+  position     Int
+  externalUrl  String?
+  active       Boolean  @default(true) // deactivate, never hard-delete once referenced
+
+  progress     ProblemProgress[]
+
+  @@map("problems")
+}
+
+// ---------- 4.6 RoadmapEnrollment ----------
+
+enum EnrollmentActiveFlag {
+  active
+  inactive
+}
+
+model RoadmapEnrollment {
+  id        String   @id @default(uuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  roadmap   Roadmap  @relation(fields: [roadmapId], references: [id])
+  roadmapId String
+  active    EnrollmentActiveFlag @default(active)
+  enrolledAt DateTime @default(now())
+
+  @@map("roadmap_enrollments")
+}
+
+// ---------- 4.7 ProblemProgress ----------
+
+enum ProblemStatus {
+  solved
+  unsolved
+}
+
+model ProblemProgress {
+  id                 String   @id @default(uuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  problem            Problem  @relation(fields: [problemId], references: [id])
+  problemId          String
+  status             ProblemStatus @default(unsolved)
+  lastSolvedAt       DateTime?
+  updatedAt          DateTime @updatedAt
+
+  xpLedgerEntry      XPLedgerEntry?
+
+  @@unique([userId, problemId]) // 05_Database.md §9 uniqueness invariant
+  @@map("problem_progress")
+}
+
+// ---------- 4.9 XPLedgerEntry ----------
+
+enum XPLedgerEntryState {
+  active
+  reversed
+}
+
+model XPLedgerEntry {
+  id                 String   @id @default(uuid())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  problemProgress    ProblemProgress @relation(fields: [problemProgressId], references: [id])
+  problemProgressId  String   @unique // at most one active entry per ProblemProgress
+  amount             Int
+  state              XPLedgerEntryState @default(active)
+  createdAt          DateTime @default(now())
+
+  @@map("xp_ledger_entries")
+}
+
+// ---------- 4.11 StreakState ----------
+
+model StreakState {
+  id               String   @id @default(uuid())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String   @unique
+  currentStreak    Int      @default(0)
+  longestStreak    Int      @default(0)
+  lastActiveDate   DateTime?
+  streakStartDate  DateTime?
+  // NOTE: no "lapse length" field — deliberate exclusion per
+  // 05_Database.md §4.11 and 04_Game_Design.md §6-7.
+
+  @@map("streak_states")
+}
+
+// ---------- 4.12 DailyActivityRecord ----------
+
+model DailyActivityRecord {
+  id             String   @id @default(uuid())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  date           DateTime @db.Date
+  solvedCount    Int      @default(0)
+  targetMet      Boolean  @default(false)
+
+  @@unique([userId, date])
+  @@map("daily_activity_records")
+}
+
+// ---------- 4.13-4.14 Achievements ----------
+
+enum AchievementUnlockCriteriaType {
+  first_solve
+  first_topic_complete
+  streak_threshold
+}
+
+model AchievementDefinition {
+  id                    String   @id @default(uuid())
+  name                  String
+  description           String
+  criteriaType          AchievementUnlockCriteriaType
+  criteriaParams        Json
+
+  unlocks               UserAchievement[]
+
+  @@map("achievement_definitions")
+}
+
+model UserAchievement {
+  id             String   @id @default(uuid())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String
+  definition     AchievementDefinition @relation(fields: [definitionId], references: [id])
+  definitionId   String
+  unlockedAt     DateTime @default(now())
+
+  @@unique([userId, definitionId])
+  @@map("user_achievements")
+}
+
+// ---------- 4.16 Follow ----------
+
+model Follow {
+  id           String   @id @default(uuid())
+  follower     User     @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followerId   String
+  followee     User     @relation("Followee", fields: [followeeId], references: [id], onDelete: Cascade)
+  followeeId   String
+  createdAt    DateTime @default(now())
+
+  @@unique([followerId, followeeId])
+  @@map("follows")
+}
+
+// NOTE: Profile and ActivityFeedEvent are derived/composed views
+// (05_Database.md §4.15, §4.17) — intentionally NOT modeled as tables.
+// NOTE: No leaderboard/ranking entity exists anywhere in this schema —
+// deliberate, per 04_Game_Design.md §11 / ADR-003.

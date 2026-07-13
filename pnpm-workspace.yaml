@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm 9 blocks native postinstall scripts by default. These three
+# packages require their build/postinstall step to run (Prisma's
+# query engine binary, esbuild's platform binary) — without this
+# allow-list, `pnpm install` succeeds but `prisma migrate dev` and
+# `vite`/`vitest` fail at runtime on a fresh clone.
+onlyBuiltDependencies:
+  - "@prisma/client"
+  - "@prisma/engines"
+  - "prisma"
+  - "esbuild"

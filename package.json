@@ -1,0 +1,39 @@
+{
+  "name": "dsa-raid",
+  "private": true,
+  "engines": {
+    "node": "20.x",
+    "pnpm": "9.x"
+  },
+  "packageManager": "pnpm@9.7.0",
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "prettier": "3.3.3",
+    "prisma": "5.18.0",
+    "turbo": "2.0.9",
+    "typescript": "5.5.4"
+  },
+  "dependencies": {
+    "@prisma/client": "5.18.0"
+  },
+  "prisma": {
+    "schema": "prisma/schema/schema.prisma"
+  },
+  "pnpm": {
+    "overrides": {
+      "esbuild": "0.21.5",
+      "prisma": "5.18.0",
+      "@prisma/client": "5.18.0",
+      "typescript": "5.5.4"
+    }
+  }
+}
