@@ -3,7 +3,9 @@
  * Other modules may ONLY import from this file — never from
  * routes/, services/, or repository/ directly (10_Project_Structure.md §5.2).
  *
- * Empty in Phase 0 — populated when this module's implementation phase
- * begins, per 11_Implementation_Roadmap.md.
+ * Phase 1 exposes only what the signup transaction needs (default
+ * enrollment, 06_System_Architecture.md §7.3). Topic/Problem browsing
+ * reads (03_Features.md §2.1) are added here in Phase 2 — this file
+ * is intentionally NOT fully populated yet.
  */
-export {};
+export { enrollUserInDefaultRoadmap } from "./services/enroll-default-roadmap.service";
