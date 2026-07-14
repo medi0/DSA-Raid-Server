@@ -20,9 +20,14 @@ it does not redefine it.
    - `cp apps/api/.env.example apps/api/.env` and set `CLERK_SECRET_KEY`
    - `cp apps/web/.env.example apps/web/.env` and set `VITE_CLERK_PUBLISHABLE_KEY`
 4. `pnpm --filter @dsa-raid/api exec prisma migrate dev --schema=../../prisma/schema/schema.prisma`
-5. `pnpm dev`
-6. Verify: sign in via the web app, then hit `GET /health/authenticated` with the
+5. `pnpm exec prisma db seed` (seeds one placeholder `Roadmap` row — required before signup can succeed, since `RoadmapEnrollment` has a `Roadmap` foreign key; see `prisma/seed/seed.ts`)
+6. `pnpm dev`
+7. Verify: sign in via the web app, then hit `GET /health/authenticated` with the
    Clerk session token as a Bearer header — should return your Clerk `externalId`.
+8. Phase 1: call `POST /auth/session` (same Bearer header, empty body) — should
+   return `{ "user": {...}, "created": true }` on first call. See
+   `docs/11_Implementation_Roadmap.md` Phase 1 for the full identity/onboarding
+   endpoint set (`/auth/session`, `/users/me`).
 
 Authentication is Clerk (see `12_Decisions.md` ADR-016), isolated entirely
 behind `apps/api/src/gateway/auth/`. No other module or frontend feature
