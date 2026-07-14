@@ -5,6 +5,7 @@ import { logger } from "./shared/logger";
 import { errorHandler } from "./gateway/error-handler";
 import { registerAuth } from "./gateway/auth/plugin";
 import { requireAuthenticatedIdentity } from "./gateway/request-context";
+import { identityRoutes } from "./modules/identity";
 
 /**
  * Fastify bootstrap: plugin wiring and module registration
@@ -42,7 +43,11 @@ export function buildServer() {
   });
 
   // --- Module registration (populated per roadmap phase) ---
-  // Phase 1: app.register(identityRoutes, { prefix: "/auth" }); ...
+  // Phase 1: Identity module. No { prefix } option is used — Identity
+  // owns two distinct path spaces (/auth/session and /users/me), and
+  // each route file already declares its own full path
+  // (08_API_Design.md §7.1), so a shared prefix would be wrong here.
+  app.register(identityRoutes);
   // Phase 2: roadmap-content routes
   // Phase 3: progression routes (the core loop)
   // Phase 4: habit-engine routes
