@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import type { FastifyInstance } from "fastify";
 
 /**
  * Integration test for the Identity module's endpoints
@@ -32,7 +31,7 @@ import { prisma } from "../../db/prisma-client";
 const AUTH_HEADER = { Authorization: "Bearer valid-token" };
 
 describe("Identity module (Phase 1)", () => {
-  let app: FastifyInstance;
+  let app: ReturnType<typeof buildServer>;
 
   beforeAll(async () => {
     // Requires a Roadmap row to exist — mirrors prisma/seed/seed.ts,
