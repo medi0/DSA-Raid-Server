@@ -17,7 +17,7 @@ import { identityRoutes } from "./modules/identity";
  * No module is registered before its phase begins.
  */
 export function buildServer() {
-  const app = Fastify({ loggerInstance: logger });
+  const app = Fastify({ logger });
 
   app.register(helmet);
   app.register(cors, {
