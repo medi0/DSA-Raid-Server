@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import fp from "fastify-plugin";
 import { verifyToken, InvalidTokenError, type VerifiedIdentity } from "./verify-token";
 
 declare module "fastify" {
@@ -26,8 +27,25 @@ declare module "fastify" {
  * request-context.ts's getAuthenticatedUser) decides what's required
  * per endpoint, since some endpoints are intentionally public
  * (08_API_Design.md §5.1).
+ *
+ * VERIFIED FIX (stabilization pass, post-Phase-1): wrapped with
+ * fastify-plugin. Without this, Fastify's default plugin encapsulation
+ * means the onRequest hook below only applies within registerAuth's own
+ * child context — NOT to sibling routes registered via app.register()/
+ * app.get() elsewhere in server.ts (e.g. /health/authenticated, and
+ * every Identity module route). Empirically confirmed: with the hook
+ * unwrapped, request.verifiedIdentity was `undefined` for a VALID
+ * Bearer token on every route outside this plugin's own context,
+ * meaning requireAuthenticatedIdentity() always threw a plain 401
+ * regardless of token validity — this, not Clerk configuration, was
+ * the actual cause of "/health/authenticated reaches Clerk token
+ * verification... still requires final validation." No hook logic,
+ * request parsing, or error handling below changed — only how this
+ * function is exported.
  */
-export async function registerAuth(app: FastifyInstance) {
+export const registerAuth = fp(async function registerAuth(
+  app: FastifyInstance
+) {
   app.addHook("onRequest", async (request: FastifyRequest) => {
     const header = request.headers.authorization;
     if (!header?.startsWith("Bearer ")) return;
@@ -40,4 +58,4 @@ export async function registerAuth(app: FastifyInstance) {
       throw err;
     }
   });
-}
+});
