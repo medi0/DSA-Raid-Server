@@ -32,6 +32,7 @@ const AUTH_HEADER = { Authorization: "Bearer valid-token" };
 
 describe("Identity module (Phase 1)", () => {
   let app: ReturnType<typeof buildServer>;
+  let deactivatedRoadmapIds: string[] = [];
 
   beforeAll(async () => {
     // Requires a Roadmap row to exist — mirrors prisma/seed/seed.ts,
@@ -43,6 +44,30 @@ describe("Identity module (Phase 1)", () => {
       create: { id: "test-roadmap-id", name: "Test Roadmap", active: "active" }
     });
 
+    // Guard against test-isolation ambiguity: resolveDefaultRoadmapId
+    // (roadmap-enrollment.repository.ts) picks the first *active*
+    // Roadmap ordered by id. If this DB was already seeded (e.g. via
+    // `pnpm exec prisma db seed`, per the README's documented setup
+    // order) before this test ran, a second active Roadmap with a
+    // random UUID id already exists and — since UUIDs sort below the
+    // literal string "test-roadmap-id" — would be picked instead of
+    // this test's own row, making the enrollment assertion below
+    // flaky/wrong. Deactivate (never delete) any competing active
+    // roadmap for the duration of this test; restore exactly what was
+    // deactivated in afterAll, so no dev-seeded content or any
+    // deliberately-deactivated roadmap's prior state is lost.
+    const competing = await prisma.roadmap.findMany({
+      where: { id: { not: "test-roadmap-id" }, active: "active" },
+      select: { id: true }
+    });
+    deactivatedRoadmapIds = competing.map((r: { id: string }) => r.id);
+    if (deactivatedRoadmapIds.length > 0) {
+      await prisma.roadmap.updateMany({
+        where: { id: { in: deactivatedRoadmapIds } },
+        data: { active: "inactive" }
+      });
+    }
+
     app = buildServer();
     await app.ready();
   });
@@ -50,6 +75,12 @@ describe("Identity module (Phase 1)", () => {
   afterAll(async () => {
     await prisma.user.deleteMany({ where: { authProviderRef: "test-external-id" } });
     await prisma.roadmap.deleteMany({ where: { id: "test-roadmap-id" } });
+    if (deactivatedRoadmapIds.length > 0) {
+      await prisma.roadmap.updateMany({
+        where: { id: { in: deactivatedRoadmapIds } },
+        data: { active: "active" }
+      });
+    }
     await app.close();
     await prisma.$disconnect();
   });
