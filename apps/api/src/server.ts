@@ -6,6 +6,7 @@ import { errorHandler } from "./gateway/error-handler";
 import { registerAuth } from "./gateway/auth/plugin";
 import { requireAuthenticatedIdentity } from "./gateway/request-context";
 import { identityRoutes } from "./modules/identity";
+import { roadmapContentRoutes } from "./modules/roadmap-content";
 
 /**
  * Fastify bootstrap: plugin wiring and module registration
@@ -48,7 +49,12 @@ export function buildServer() {
   // each route file already declares its own full path
   // (08_API_Design.md §7.1), so a shared prefix would be wrong here.
   app.register(identityRoutes);
-  // Phase 2: roadmap-content routes
+  // Phase 2: Roadmap Content module. Also no { prefix } — its three
+  // routes span two path shapes (/roadmaps/current and
+  // /roadmaps/current/topics/...), each declared in full already
+  // (08_API_Design.md §7.2), matching Identity's established pattern
+  // above.
+  app.register(roadmapContentRoutes);
   // Phase 3: progression routes (the core loop)
   // Phase 4: habit-engine routes
   // Phase 5: achievements routes
