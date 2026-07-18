@@ -1,13 +1,15 @@
 import type { Prisma, RoadmapEnrollment } from "@prisma/client";
+import { prisma } from "../../../db/prisma-client";
 import { NotFoundError } from "../../../shared/errors/domain-error";
 
 /**
- * Owns writes to `roadmap_enrollments` (05_Database.md §4.6). Phase 1
- * only needs enrollment creation as part of the signup transaction
- * (06_System_Architecture.md §7.3) — reading/listing enrollments for
- * roadmap browsing is Phase 2 scope (03_Features.md §1.3, §2.1) and
- * is deliberately NOT built here yet, per 11_Implementation_Roadmap.md
- * Development Principle 6 (don't pull later-phase scope forward).
+ * Owns writes and Phase-2-scoped reads for `roadmap_enrollments`
+ * (05_Database.md §4.6). Phase 1 added enrollment creation as part of
+ * the signup transaction (06_System_Architecture.md §7.3); Phase 2
+ * adds the single read needed for roadmap browsing
+ * (findActiveEnrollmentForUser, below) — listing/managing multiple
+ * enrollments remains out of scope until roadmap plurality
+ * (03_Features.md §2.6, Future) is actually built.
  */
 
 /**
@@ -32,6 +34,24 @@ async function resolveDefaultRoadmapId(
     );
   }
   return roadmap.id;
+}
+
+/**
+ * Resolves a user's single active RoadmapEnrollment (05_Database.md
+ * §9: "at most one active RoadmapEnrollment per user in MVP"). Backs
+ * GET /roadmaps/current and everything scoped to "the current
+ * roadmap" (08_API_Design.md §7.2). Every signed-up user has exactly
+ * one by the Phase 1 signup-transaction guarantee — returns null only
+ * if that invariant was somehow violated, which callers treat as an
+ * honest NotFoundError rather than assuming it can't happen.
+ */
+export async function findActiveEnrollmentForUser(
+  userId: string,
+  client: Prisma.TransactionClient | typeof prisma = prisma
+): Promise<RoadmapEnrollment | null> {
+  return client.roadmapEnrollment.findFirst({
+    where: { userId, active: "active" }
+  });
 }
 
 /**

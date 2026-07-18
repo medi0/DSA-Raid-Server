@@ -1,4 +1,5 @@
 import type { CreateSessionResponse, UserResponse } from "@dsa-raid/schemas";
+import { apiFetch } from "./http";
 
 /**
  * Session/Identity resource group (08_API_Design.md §4, §7.1).
@@ -9,31 +10,6 @@ import type { CreateSessionResponse, UserResponse } from "@dsa-raid/schemas";
  * calls these (see features/onboarding's session bootstrap, added
  * alongside this file).
  */
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-
-async function apiFetch<T>(
-  path: string,
-  token: string,
-  init?: RequestInit
-): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-      ...init?.headers
-    }
-  });
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.message ?? `Request failed: ${res.status}`);
-  }
-
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
-}
 
 /** POST /auth/session — find-or-provision, per 08_API_Design.md §7.1. */
 export function createSession(token: string): Promise<CreateSessionResponse> {
