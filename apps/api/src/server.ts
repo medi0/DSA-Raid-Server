@@ -7,6 +7,7 @@ import { registerAuth } from "./gateway/auth/plugin";
 import { requireAuthenticatedIdentity } from "./gateway/request-context";
 import { identityRoutes } from "./modules/identity";
 import { roadmapContentRoutes } from "./modules/roadmap-content";
+import { progressionRoutes } from "./modules/progression";
 
 /**
  * Fastify bootstrap: plugin wiring and module registration
@@ -55,7 +56,11 @@ export function buildServer() {
   // (08_API_Design.md §7.2), matching Identity's established pattern
   // above.
   app.register(roadmapContentRoutes);
-  // Phase 3: progression routes (the core loop)
+  // Phase 3: Progression module. No { prefix } — its three routes
+  // (/problems/{problemId}/progress POST+DELETE, /users/me/level GET)
+  // each declare their own full path (08_API_Design.md §7.3), matching
+  // Identity's and Roadmap Content's established pattern above.
+  app.register(progressionRoutes);
   // Phase 4: habit-engine routes
   // Phase 5: achievements routes
   // Phase 6: profile routes
