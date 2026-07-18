@@ -2,25 +2,39 @@ import { useState } from "react";
 import { useAuth } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
 import { getCurrentRoadmap, listTopics, listProblems } from "../../api-client/roadmap";
+import { getMyLevel } from "../../api-client/progress";
+import { useMarkSolved } from "../../features/core-loop/use-mark-solved";
 
 /**
  * Roadmap/Home destination (07_UX_Principles.md §3.1 item 1) — the
  * default landing surface after onboarding and on every return visit
- * (NAV1). Phase 2 (11_Implementation_Roadmap.md §4): a signed-up user
- * sees their assigned roadmap's real structure and can browse topics
- * and problems.
+ * (NAV1).
  *
- * PHASE 2 SCOPE: each problem row renders a disabled checkbox — a
- * static, non-functional "solved/unsolved visual indication" per this
- * phase's explicit scope note ("still non-functional toggle at this
- * point; the write path comes in Phase 3"). There is no solved data
- * to reflect yet (see packages/schemas/src/roadmap/roadmap.schema.ts's
- * header for why), so every row renders identically — this is not a
- * bug, it becomes real once Phase 3's mark-solved endpoint exists.
+ * PHASE 3 (11_Implementation_Roadmap.md §4): the checkbox from Phase
+ * 2 is now wired to the real core-loop endpoints
+ * (POST/DELETE /problems/{id}/progress) via useMarkSolved, with
+ * optimistic UI (P10) — checked state flips immediately on click,
+ * before the network round trip resolves, then reconciles (rolls
+ * back on failure) against the server-confirmed response.
+ *
+ * KNOWN, DELIBERATE GAP: checked state is tracked in local component
+ * state (`solvedIds`), not read back from GET
+ * /roadmaps/current/topics/{id}/problems — that endpoint still omits
+ * per-user status, exactly as it did in Phase 2 (see
+ * roadmap.schema.ts's header comment). Annotating that read path with
+ * real ProblemProgress status was intentionally left out of this
+ * phase's scope (11_Implementation_Roadmap.md §4 Phase 3's stated
+ * exit criteria cover the write path, not the roadmap-browsing read
+ * path) to keep this phase's diff small and avoid touching Phase 2's
+ * already-passing roadmap-content tests. Practical consequence:
+ * checkmarks reset on page reload/topic reselection until that
+ * annotation is added as a fast-follow. See 12_Decisions.md.
  */
 export function RoadmapRoute() {
   const { getToken } = useAuth();
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  const [solvedIds, setSolvedIds] = useState<Set<string>>(new Set());
+  const { solve, unmark } = useMarkSolved();
 
   const roadmapQuery = useQuery({
     queryKey: ["roadmap", "current"],
@@ -50,6 +64,40 @@ export function RoadmapRoute() {
     enabled: selectedTopicId !== null
   });
 
+  const levelQuery = useQuery({
+    queryKey: ["users", "me", "level"],
+    queryFn: async () => {
+      const token = await getToken();
+      if (!token) throw new Error("No Clerk token available");
+      return getMyLevel(token);
+    }
+  });
+
+  function handleToggle(problemId: string, currentlyChecked: boolean) {
+    if (currentlyChecked) {
+      // Optimistic rollback surface: flip immediately, revert on error.
+      setSolvedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(problemId);
+        return next;
+      });
+      unmark.mutate(problemId, {
+        onError: () =>
+          setSolvedIds((prev) => new Set(prev).add(problemId))
+      });
+    } else {
+      setSolvedIds((prev) => new Set(prev).add(problemId));
+      solve.mutate(problemId, {
+        onError: () =>
+          setSolvedIds((prev) => {
+            const next = new Set(prev);
+            next.delete(problemId);
+            return next;
+          })
+      });
+    }
+  }
+
   if (roadmapQuery.isPending || topicsQuery.isPending) {
     return (
       <div>
@@ -75,6 +123,15 @@ export function RoadmapRoute() {
         <p>{roadmapQuery.data.roadmap.description}</p>
       )}
 
+      {/* Immediate, unmistakable acknowledgment (FR7, NFR1) — the
+          server-confirmed level, refreshed on every settled solve/
+          unmark via useMarkSolved's cache invalidation. */}
+      {levelQuery.data && (
+        <p>
+          Level {levelQuery.data.level} · {levelQuery.data.totalXp} XP
+        </p>
+      )}
+
       <h2>Topics</h2>
       <ul>
         {topicsQuery.data.items.map((topic) => (
@@ -95,6 +152,8 @@ export function RoadmapRoute() {
                 isPending={problemsQuery.isPending}
                 isError={problemsQuery.isError}
                 items={problemsQuery.data?.items}
+                solvedIds={solvedIds}
+                onToggle={handleToggle}
               />
             )}
           </li>
@@ -107,26 +166,36 @@ export function RoadmapRoute() {
 function ProblemsList({
   isPending,
   isError,
-  items
+  items,
+  solvedIds,
+  onToggle
 }: {
   isPending: boolean;
   isError: boolean;
   items?: { id: string; title: string; difficulty: string; externalUrl: string | null }[];
+  solvedIds: Set<string>;
+  onToggle: (problemId: string, currentlyChecked: boolean) => void;
 }) {
   if (isPending) return <p>Loading problems…</p>;
   if (isError) return <p>Couldn&apos;t load problems for this topic.</p>;
 
   return (
     <ul>
-      {items?.map((problem) => (
-        <li key={problem.id}>
-          <label>
-            {/* Non-functional in Phase 2 — see file header. */}
-            <input type="checkbox" checked={false} disabled />
-            {problem.title} ({problem.difficulty})
-          </label>
-        </li>
-      ))}
+      {items?.map((problem) => {
+        const checked = solvedIds.has(problem.id);
+        return (
+          <li key={problem.id}>
+            <label>
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => onToggle(problem.id, checked)}
+              />
+              {problem.title} ({problem.difficulty})
+            </label>
+          </li>
+        );
+      })}
     </ul>
   );
 }
