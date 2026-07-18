@@ -1,4 +1,4 @@
-import type { Problem } from "@prisma/client";
+import type { Problem, Topic } from "@prisma/client";
 import { prisma } from "../../../db/prisma-client";
 
 /**
@@ -12,6 +12,24 @@ import { prisma } from "../../../db/prisma-client";
  * same way an inactive Roadmap is excluded from enrollment (see
  * roadmap-enrollment.repository.ts's resolveDefaultRoadmapId).
  */
+
+/**
+ * Looks up a single Problem by id, joined with its Topic (needed to
+ * resolve the Problem's `roadmapId` for enrollment validation — see
+ * services/resolve-enrolled-problem.service.ts, added in Phase 3 for
+ * Progression's core-loop use). Only `active` problems are returned,
+ * same rule as listProblemsByTopicId above: a deactivated problem is
+ * not solvable going forward, even though historical ProblemProgress
+ * rows referencing it are never deleted (05_Database.md §4.5).
+ */
+export function findActiveProblemById(
+  id: string
+): Promise<(Problem & { topic: Topic }) | null> {
+  return prisma.problem.findFirst({
+    where: { id, active: true },
+    include: { topic: true }
+  });
+}
 
 /**
  * Lists Problems for a topic in fixed, content-defined order

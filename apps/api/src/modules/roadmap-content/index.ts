@@ -6,11 +6,13 @@
  * Phase 1 exposed `enrollUserInDefaultRoadmap` for the signup
  * transaction. Phase 2 adds the module's routes (`roadmapContentRoutes`,
  * registered once in server.ts) for Topic/Problem browsing
- * (03_Features.md §2.1). No other module currently needs a read
- * interface into Roadmap Content's data (Progression will, starting
- * Phase 3, to validate a problem belongs to a user's enrollment
- * before recording a solve) — that export is added when Phase 3
- * actually needs it, not speculatively here.
+ * (03_Features.md §2.1). Phase 3 adds `resolveEnrolledProblem` — the
+ * read interface Progression's core loop uses to validate a problem
+ * belongs to the user's current roadmap enrollment before recording a
+ * solve (05_Database.md §10), exactly as anticipated in this file's
+ * Phase 2-era note. No other module needs a read interface into
+ * Roadmap Content's data yet.
  */
 export { enrollUserInDefaultRoadmap } from "./services/enroll-default-roadmap.service";
 export { roadmapContentRoutes } from "./routes";
+export { resolveEnrolledProblem } from "./services/resolve-enrolled-problem.service";
