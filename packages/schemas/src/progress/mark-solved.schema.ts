@@ -9,24 +9,36 @@ import { z } from "zod";
 export const markSolvedRequestSchema = z.object({}).strict();
 
 /**
- * PHASE 3 SCOPE NOTE: `streak` and `achievementsUnlocked` are
- * intentionally OPTIONAL, not populated, in this response.
+ * PHASE 3 SCOPE NOTE (superseded in part by Phase 4, see below):
+ * `streak` and `achievementsUnlocked` were BOTH intentionally
+ * OPTIONAL, unpopulated, in Phase 3's response.
  *
  * 08_API_Design.md §6.2 specifies the *eventual* full composed
  * response (bundling XP, level, streak, and achievements in one
- * round trip), but 11_Implementation_Roadmap.md §4 builds Habit
- * Engine (streak) in Phase 4 and Achievements in Phase 5 — neither
- * module exists yet. Returning a hardcoded `{ current: 0, longest: 0
- * }` here would be indistinguishable from a real, currently-zero
- * streak once Phase 4 ships, which is exactly the kind of fabricated
- * progress signal Design Principle #7 and NFR6 forbid
- * (04_Game_Design.md §3 principle 6 — "every reward traces back to a
- * real learning action"; a field with no backing mechanism is the
- * inverse problem). Making the fields optional (rather than removing
- * them from the contract) lets Phase 4/5 populate them as a
- * genuinely additive change per 08_API_Design.md §14 — no version
- * bump, no breaking change for anything already handling `undefined`.
- * See 12_Decisions.md for this Phase 3 implementation note.
+ * round trip). Phase 3 shipped before Habit Engine or Achievements
+ * existed, so returning a hardcoded `{ current: 0, longest: 0 }`
+ * would have been indistinguishable from a real, currently-zero
+ * streak — exactly the kind of fabricated progress signal Design
+ * Principle #7 and NFR6 forbid. Making both fields optional (rather
+ * than omitting them from the contract) was chosen specifically so
+ * each could be populated later as a genuinely additive change per
+ * 08_API_Design.md §14 — no version bump, no breaking change for
+ * anything already handling `undefined`.
+ *
+ * PHASE 4: Habit Engine now exists, so `streak` is populated on every
+ * response (solve, idempotent-repeat-solve, and unmark all include
+ * the caller's real, current streak — see
+ * progression/services/{solve-problem,unmark-problem}.service.ts).
+ * This is exactly the additive change the paragraph above
+ * anticipated: existing clients already handling `undefined` simply
+ * start receiving a real value, which is why `streak` below is no
+ * longer `.optional()`.
+ *
+ * `achievementsUnlocked` remains optional/unpopulated — Achievements
+ * (Phase 5) does not exist yet, and populating it now would be the
+ * same fabrication problem this note originally described. Phase 4
+ * does not touch this field, per project convention against doing
+ * other phases' work.
  */
 export const solveEventResponseSchema = z.object({
   problemId: z.string(),
@@ -34,12 +46,10 @@ export const solveEventResponseSchema = z.object({
   xpGranted: z.number().int().nonnegative(),
   totalXp: z.number().int().nonnegative(),
   level: z.number().int().positive(),
-  streak: z
-    .object({
-      current: z.number().int().nonnegative(),
-      longest: z.number().int().nonnegative()
-    })
-    .optional(),
+  streak: z.object({
+    current: z.number().int().nonnegative(),
+    longest: z.number().int().nonnegative()
+  }),
   achievementsUnlocked: z
     .array(z.object({ id: z.string(), name: z.string() }))
     .optional()
