@@ -1,12 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const findActivityByUserAndDate = vi.fn();
 const incrementSolvedCountForToday = vi.fn();
 const findOrCreateStreak = vi.fn();
 const upsertStreakState = vi.fn();
 
 vi.mock("../repository/daily-activity.repository", () => ({
-  findActivityByUserAndDate: (...args: unknown[]) => findActivityByUserAndDate(...args),
   incrementSolvedCountForToday: (...args: unknown[]) => incrementSolvedCountForToday(...args)
 }));
 
@@ -95,31 +93,82 @@ describe("recordSolveActivity", () => {
     vi.clearAllMocks();
   });
 
-  it("on the first qualifying solve of the day, advances the streak", async () => {
-    findActivityByUserAndDate.mockResolvedValue(null); // nothing solved yet today
+  it("advances the streak when StreakState's own lastActiveDate is not today (first-ever activity)", async () => {
+    incrementSolvedCountForToday.mockResolvedValue({ solvedCount: 1, targetMet: true });
+    findOrCreateStreak.mockResolvedValue({
+      currentStreak: 0,
+      longestStreak: 0,
+      lastActiveDate: null,
+      streakStartDate: null
+    });
+    upsertStreakState.mockResolvedValue({ currentStreak: 1, longestStreak: 1 });
+
+    const result = await recordSolveActivity("user-1");
+
+    expect(upsertStreakState).toHaveBeenCalled();
+    expect(result).toEqual({ current: 1, longest: 1 });
+  });
+
+  it("advances the streak by +1 when lastActiveDate is exactly yesterday, regardless of what DailyActivityRecord says (the bug this test guards against)", async () => {
+    const today = new Date();
+    const yesterday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 1));
+
+    // Simulates the exact scenario that previously broke: today's
+    // DailyActivityRecord already reflects an earlier real solve
+    // (targetMet true from the very first increment), but StreakState
+    // itself has not yet been advanced for today.
+    incrementSolvedCountForToday.mockResolvedValue({ solvedCount: 3, targetMet: true });
+    findOrCreateStreak.mockResolvedValue({
+      currentStreak: 1,
+      longestStreak: 1,
+      lastActiveDate: yesterday,
+      streakStartDate: yesterday
+    });
+    upsertStreakState.mockResolvedValue({ currentStreak: 2, longestStreak: 2 });
+
+    const result = await recordSolveActivity("user-1");
+
+    expect(upsertStreakState).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({ currentStreak: 2, longestStreak: 2 }),
+      {}
+    );
+    expect(result).toEqual({ current: 2, longest: 2 });
+  });
+
+  it("resets the streak to 1 (preserving longest) when lastActiveDate is 2+ days ago — the lapse-and-return case", async () => {
+    const today = new Date();
+    const fourDaysAgo = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 4));
+
     incrementSolvedCountForToday.mockResolvedValue({ solvedCount: 1, targetMet: true });
     findOrCreateStreak.mockResolvedValue({
       currentStreak: 2,
       longestStreak: 2,
-      lastActiveDate: null,
-      streakStartDate: null
+      lastActiveDate: fourDaysAgo,
+      streakStartDate: fourDaysAgo
     });
     upsertStreakState.mockResolvedValue({ currentStreak: 1, longestStreak: 2 });
 
     const result = await recordSolveActivity("user-1");
 
-    expect(upsertStreakState).toHaveBeenCalled();
+    expect(upsertStreakState).toHaveBeenCalledWith(
+      "user-1",
+      expect.objectContaining({ currentStreak: 1, longestStreak: 2 }),
+      {}
+    );
     expect(result).toEqual({ current: 1, longest: 2 });
   });
 
-  it("a second solve on the same day (target already met earlier today) does NOT re-advance the streak", async () => {
-    findActivityByUserAndDate.mockResolvedValue({ solvedCount: 1, targetMet: true }); // already met today
+  it("does NOT re-advance the streak when lastActiveDate is already today (a second solve on the same day)", async () => {
+    const today = new Date();
+    const todayUTC = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+
     incrementSolvedCountForToday.mockResolvedValue({ solvedCount: 2, targetMet: true });
     findOrCreateStreak.mockResolvedValue({
       currentStreak: 5,
       longestStreak: 5,
-      lastActiveDate: null,
-      streakStartDate: null
+      lastActiveDate: todayUTC,
+      streakStartDate: todayUTC
     });
 
     const result = await recordSolveActivity("user-1");
@@ -128,14 +177,16 @@ describe("recordSolveActivity", () => {
     expect(result).toEqual({ current: 5, longest: 5 });
   });
 
-  it("a solve that does not yet meet the (future-configurable) target leaves the streak untouched", async () => {
-    findActivityByUserAndDate.mockResolvedValue({ solvedCount: 0, targetMet: false });
+  it("a solve that does not yet meet the (future-configurable) target leaves the streak untouched even if lastActiveDate is stale", async () => {
+    const today = new Date();
+    const twoDaysAgo = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 2));
+
     incrementSolvedCountForToday.mockResolvedValue({ solvedCount: 1, targetMet: false }); // target > 1 scenario
     findOrCreateStreak.mockResolvedValue({
       currentStreak: 3,
       longestStreak: 3,
-      lastActiveDate: null,
-      streakStartDate: null
+      lastActiveDate: twoDaysAgo,
+      streakStartDate: twoDaysAgo
     });
 
     const result = await recordSolveActivity("user-1");

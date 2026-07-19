@@ -1,6 +1,6 @@
 import { prisma } from "../../../db/prisma-client";
 import { currentCalendarDateUTC, calendarDaysBetween } from "../../../shared/time";
-import { findActivityByUserAndDate, incrementSolvedCountForToday } from "../repository/daily-activity.repository";
+import { incrementSolvedCountForToday } from "../repository/daily-activity.repository";
 import { findOrCreateStreak, upsertStreakState } from "../repository/streak-state.repository";
 import { DAILY_TARGET_PROBLEMS } from "./daily-target-rules.service";
 
@@ -113,25 +113,36 @@ export function computeNextStreakState(
  * mirrors the already-accepted pattern of resolveEnrolledProblem
  * being its own DB round-trip outside Progression's transaction.
  *
+ * GATING LOGIC — whether to (re)evaluate the streak at all:
+ * "should this solve advance the streak" is decided by comparing
+ * `StreakState.lastActiveDate` itself to `today`, NOT by inspecting
+ * `DailyActivityRecord.targetMet`. This was previously implemented
+ * the other way (a pre-transaction read of `DailyActivityRecord` to
+ * check "was today's target already met"), which is WRONG: it
+ * conflates two different entities' notions of "today already
+ * happened." `DailyActivityRecord` only reflects the real wall-clock
+ * date, so once any solve meets today's target, every later call in
+ * the same real day short-circuits — even one whose `StreakState`
+ * legitimately still needs to be brought current (its own
+ * `lastActiveDate` is from an earlier day). Gating on
+ * `StreakState.lastActiveDate` directly is self-contained and
+ * correct: it answers exactly "has THIS record already been advanced
+ * today," using the same value `computeNextStreakState` itself
+ * reasons about, with nothing borrowed from another table.
+ *
+ * `updatedDaily.targetMet` is still checked separately and is not
+ * removed — it's the correct, independent gate for "has today's
+ * (possibly future-configurable, >1) target actually been reached
+ * yet," and must hold before the streak can advance at all,
+ * regardless of what day `StreakState` last saw.
+ *
  * MUST be called at most once per genuine new solve (never for an
  * idempotent repeat-solve or an unmark) — Progression's
  * solve-problem.service.ts enforces this by only calling it on its
- * "real, new solve" branch. This function has no independent way to
- * detect "was this call itself a duplicate" beyond the daily-target
- * already-met guard below, which handles the *streak* correctly for
- * repeats but would still double-count `solvedCount` if mis-called —
- * see incrementSolvedCountForToday's caller contract.
+ * "real, new solve" branch.
  */
 export async function recordSolveActivity(userId: string): Promise<StreakSnapshot> {
   const today = currentCalendarDateUTC();
-
-  // Read BEFORE the transaction to capture whether today's target was
-  // already met by an earlier solve this same day — this is what
-  // distinguishes "first qualifying solve of the day" (advances the
-  // streak) from "just another solve on an already-qualifying day"
-  // (daily count still ticks up; streak must not advance twice).
-  const existingDaily = await findActivityByUserAndDate(userId, today);
-  const alreadyMetToday = existingDaily?.targetMet ?? false;
 
   return prisma.$transaction(async (tx) => {
     const updatedDaily = await incrementSolvedCountForToday(
@@ -140,15 +151,21 @@ export async function recordSolveActivity(userId: string): Promise<StreakSnapsho
       DAILY_TARGET_PROBLEMS,
       tx
     );
+    const previousStreak = await findOrCreateStreak(userId, tx);
 
-    const justMetTargetForFirstTimeToday = !alreadyMetToday && updatedDaily.targetMet;
+    // "Already current for today" — the sole authority for this is
+    // StreakState's own lastActiveDate, compared with the same gap
+    // semantics computeNextStreakState uses (gap 0 = today; a
+    // negative gap is a defensive no-advance case, same as that
+    // function's own defensive branch).
+    const streakAlreadyCurrentForToday =
+      previousStreak.lastActiveDate !== null &&
+      calendarDaysBetween(previousStreak.lastActiveDate, today) <= 0;
 
-    if (!justMetTargetForFirstTimeToday) {
-      const stored = await findOrCreateStreak(userId, tx);
-      return { current: stored.currentStreak, longest: stored.longestStreak };
+    if (!updatedDaily.targetMet || streakAlreadyCurrentForToday) {
+      return { current: previousStreak.currentStreak, longest: previousStreak.longestStreak };
     }
 
-    const previousStreak = await findOrCreateStreak(userId, tx);
     const next = computeNextStreakState(
       {
         currentStreak: previousStreak.currentStreak,
