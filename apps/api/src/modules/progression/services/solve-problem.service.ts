@@ -1,6 +1,7 @@
 import type { SolveEventResponse } from "@dsa-raid/schemas";
 import { prisma } from "../../../db/prisma-client";
 import { resolveEnrolledProblem } from "../../roadmap-content";
+import { recordSolveActivity, getCurrentStreakSnapshot } from "../../habit-engine";
 import { findProgressByUserAndProblem, upsertSolvedProgress } from "../repository/problem-progress.repository";
 import { upsertActiveXpEntry, sumActiveXpForUser } from "../repository/xp-ledger.repository";
 import { xpForDifficulty } from "./xp-rules.service";
@@ -40,11 +41,17 @@ export async function solveProblem(
 
   if (existing?.status === "solved") {
     const totalXp = await sumActiveXpForUser(userId);
+    // Read-only: an idempotent repeat call must not advance the
+    // streak or daily count a second time (06_System_Architecture.md
+    // §8.1's write-isolation rule extends naturally to "don't
+    // re-notify Habit Engine for an event that already happened").
+    const streak = await getCurrentStreakSnapshot(userId);
     return toSolveEventResponse({
       problemId,
       status: "solved",
       xpGranted: 0,
-      totalXp
+      totalXp,
+      streak
     });
   }
 
@@ -56,10 +63,19 @@ export async function solveProblem(
     return sumActiveXpForUser(userId, tx);
   });
 
+  // Phase 4: notify Habit Engine of the genuine new solve
+  // (06_System_Architecture.md §8's "P->>H: Notify solve event" step)
+  // — a separate, sequential call AFTER Progression's own transaction
+  // has committed, per that diagram and the module write-isolation
+  // rule (see record-solve-activity.service.ts's header comment for
+  // the full rationale and disclosed trade-off).
+  const streak = await recordSolveActivity(userId);
+
   return toSolveEventResponse({
     problemId,
     status: "solved",
     xpGranted: xpAmount,
-    totalXp
+    totalXp,
+    streak
   });
 }
