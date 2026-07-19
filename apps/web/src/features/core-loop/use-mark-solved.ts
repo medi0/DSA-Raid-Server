@@ -28,10 +28,25 @@ import type { SolveEventResponse } from "@dsa-raid/schemas";
  * cached read — consistent with server-as-sole-source-of-truth
  * (ADR-008) and the write-through cache-invalidation principle
  * (06_System_Architecture.md §9.2 item 2).
+ *
+ * PHASE 4: `["users", "me", "streak"]` and `["users", "me",
+ * "daily-target"]` are invalidated the same way — a solve/unmark can
+ * change either (a genuine new solve advances the streak and the
+ * daily count; an unmark leaves both untouched but the response's own
+ * `streak` field is already fresh from the mutation result, this
+ * invalidation is for any OTHER surface reading the same queries,
+ * e.g. a persistent streak badge, so it never shows a stale value
+ * after this component's own mutation settles).
  */
 export function useMarkSolved() {
   const { getToken } = useAuth();
   const queryClient = useQueryClient();
+
+  const invalidateHabitAndProgressionQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["users", "me", "level"] });
+    queryClient.invalidateQueries({ queryKey: ["users", "me", "streak"] });
+    queryClient.invalidateQueries({ queryKey: ["users", "me", "daily-target"] });
+  };
 
   const solve = useMutation<SolveEventResponse, Error, string>({
     mutationFn: async (problemId: string) => {
@@ -39,7 +54,7 @@ export function useMarkSolved() {
       if (!token) throw new Error("No Clerk token available");
       return markProblemSolved(token, problemId);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["users", "me", "level"] })
+    onSettled: invalidateHabitAndProgressionQueries
   });
 
   const unmark = useMutation<SolveEventResponse, Error, string>({
@@ -48,7 +63,7 @@ export function useMarkSolved() {
       if (!token) throw new Error("No Clerk token available");
       return unmarkProblemSolved(token, problemId);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["users", "me", "level"] })
+    onSettled: invalidateHabitAndProgressionQueries
   });
 
   return { solve, unmark };
