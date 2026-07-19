@@ -8,6 +8,7 @@ import { requireAuthenticatedIdentity } from "./gateway/request-context";
 import { identityRoutes } from "./modules/identity";
 import { roadmapContentRoutes } from "./modules/roadmap-content";
 import { progressionRoutes } from "./modules/progression";
+import { habitEngineRoutes } from "./modules/habit-engine";
 
 /**
  * Fastify bootstrap: plugin wiring and module registration
@@ -61,7 +62,15 @@ export function buildServer() {
   // each declare their own full path (08_API_Design.md §7.3), matching
   // Identity's and Roadmap Content's established pattern above.
   app.register(progressionRoutes);
-  // Phase 4: habit-engine routes
+  // Phase 4: Habit Engine module. No { prefix } — its two routes
+  // (/users/me/streak, /users/me/daily-target GET) each declare their
+  // own full path (08_API_Design.md §7.4), matching every prior
+  // module's established pattern above. No write endpoint is
+  // registered here — Habit Engine's writes happen only as a side
+  // effect of Progression's solve event (06_System_Architecture.md
+  // §4.2's write-isolation rule), never via a directly client-callable
+  // route.
+  app.register(habitEngineRoutes);
   // Phase 5: achievements routes
   // Phase 6: profile routes
   // Phase 7: social routes

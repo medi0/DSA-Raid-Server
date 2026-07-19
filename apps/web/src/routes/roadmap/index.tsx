@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/clerk-react";
 import { useQuery } from "@tanstack/react-query";
 import { getCurrentRoadmap, listTopics, listProblems } from "../../api-client/roadmap";
 import { getMyLevel } from "../../api-client/progress";
+import { getMyStreak, getMyDailyTarget } from "../../api-client/habit";
 import { useMarkSolved } from "../../features/core-loop/use-mark-solved";
 
 /**
@@ -73,6 +74,33 @@ export function RoadmapRoute() {
     }
   });
 
+  // PHASE 4: streak and daily-target, read via the same pattern as
+  // levelQuery above. No dedicated "welcome back"/lapse-return screen
+  // exists anywhere in this route, deliberately — per
+  // 07_UX_Principles.md §4.3 and 04_Game_Design.md §7, a returning
+  // user reads their streak through this exact same query, at this
+  // exact same place, as a first-ever session would. The response
+  // contract itself (StreakStateResponse) carries no lapse-length
+  // field, so there is nothing here that even could render
+  // differently based on how long a gap was.
+  const streakQuery = useQuery({
+    queryKey: ["users", "me", "streak"],
+    queryFn: async () => {
+      const token = await getToken();
+      if (!token) throw new Error("No Clerk token available");
+      return getMyStreak(token);
+    }
+  });
+
+  const dailyTargetQuery = useQuery({
+    queryKey: ["users", "me", "daily-target"],
+    queryFn: async () => {
+      const token = await getToken();
+      if (!token) throw new Error("No Clerk token available");
+      return getMyDailyTarget(token);
+    }
+  });
+
   function handleToggle(problemId: string, currentlyChecked: boolean) {
     if (currentlyChecked) {
       // Optimistic rollback surface: flip immediately, revert on error.
@@ -129,6 +157,27 @@ export function RoadmapRoute() {
       {levelQuery.data && (
         <p>
           Level {levelQuery.data.level} · {levelQuery.data.totalXp} XP
+        </p>
+      )}
+
+      {/* PHASE 4: streak + daily target (FR9, FR11), shown with the
+          same tone regardless of whether the streak is 0 (a brand-new
+          user or a lapsed one — indistinguishable, per P4/P3) or 12 —
+          no color, icon, or copy here is conditioned on "at risk" or
+          "about to lose it" (G2, 07_UX_Principles.md §11). */}
+      {streakQuery.data && (
+        <p>
+          {streakQuery.data.current === 0
+            ? "Solve a problem today to start a streak."
+            : `${streakQuery.data.current}-day streak`}
+          {streakQuery.data.longest > 0 && ` · Longest: ${streakQuery.data.longest}`}
+        </p>
+      )}
+      {dailyTargetQuery.data && (
+        <p>
+          {dailyTargetQuery.data.targetMet
+            ? "Today's goal is met — nice work."
+            : `Solve ${dailyTargetQuery.data.target} problem${dailyTargetQuery.data.target === 1 ? "" : "s"} today to keep your streak going.`}
         </p>
       )}
 

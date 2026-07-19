@@ -103,6 +103,15 @@ describe("Progression module (Phase 3)", () => {
   });
 
   afterAll(async () => {
+    // Phase 4: explicit cleanup for the tables Habit Engine now writes
+    // to, matching this file's existing convention of listing every
+    // entity explicitly (even though StreakState/DailyActivityRecord
+    // both cascade-delete with their User row per 05_Database.md §7
+    // principle 7 — explicit deletion here is defensive parity with
+    // the pattern already established below, not a correction of a
+    // gap).
+    await prisma.streakState.deleteMany({ where: { user: { authProviderRef: "progression-test-external-id" } } });
+    await prisma.dailyActivityRecord.deleteMany({ where: { user: { authProviderRef: "progression-test-external-id" } } });
     await prisma.xPLedgerEntry.deleteMany({ where: { user: { authProviderRef: "progression-test-external-id" } } });
     await prisma.problemProgress.deleteMany({ where: { user: { authProviderRef: "progression-test-external-id" } } });
     await prisma.problem.deleteMany({ where: { id: { in: [easyProblemId, mediumProblemId, otherRoadmapProblemId] } } });
@@ -148,8 +157,18 @@ describe("Progression module (Phase 3)", () => {
     expect(body.xpGranted).toBe(10);
     expect(body.totalXp).toBe(10);
     expect(body.level).toBe(1);
-    // Phase 4/5 fields are absent, not fabricated (see mark-solved.schema.ts).
-    expect(body.streak).toBeUndefined();
+    // PHASE 4 UPDATE (was `expect(body.streak).toBeUndefined()` in
+    // Phase 3 — see the Phase 4 note on this exact assertion in
+    // mark-solved.schema.ts): Habit Engine now exists and this is
+    // this test user's first-ever solve, so it's also their first
+    // qualifying day against the fixed daily target (04_Game_Design.md
+    // §9) — the streak activates at 1/1, exactly as a first-ever
+    // session should (04_Game_Design.md §7: "day 1 back exactly as it
+    // treats a first-ever session").
+    expect(body.streak).toEqual({ current: 1, longest: 1 });
+    // achievementsUnlocked is still genuinely absent — Achievements
+    // (Phase 5) does not exist yet; this half of the original
+    // assertion is unchanged.
     expect(body.achievementsUnlocked).toBeUndefined();
   });
 
@@ -165,6 +184,9 @@ describe("Progression module (Phase 3)", () => {
     expect(body.status).toBe("solved");
     expect(body.xpGranted).toBe(0);
     expect(body.totalXp).toBe(10); // unchanged — no duplicate XPLedgerEntry
+    // Same calendar day, target already met — the streak must NOT
+    // advance a second time for a repeat/idempotent call.
+    expect(body.streak).toEqual({ current: 1, longest: 1 });
 
     const entryCount = await prisma.xPLedgerEntry.count({
       where: { problemProgress: { problemId: easyProblemId } }
@@ -184,6 +206,10 @@ describe("Progression module (Phase 3)", () => {
     expect(body.xpGranted).toBe(20);
     expect(body.totalXp).toBe(30); // 10 (easy) + 20 (medium)
     expect(body.level).toBe(2);
+    // Still the same calendar day as the first two assertions above —
+    // a second and third qualifying solve on one day never advances
+    // the streak further than the one day it represents.
+    expect(body.streak).toEqual({ current: 1, longest: 1 });
   });
 
   it("DELETE /problems/{id}/progress reverses XP and flips status to unsolved (FR4)", async () => {
@@ -197,6 +223,11 @@ describe("Progression module (Phase 3)", () => {
     const body = res.json();
     expect(body.status).toBe("unsolved");
     expect(body.totalXp).toBe(10); // back to just the easy problem's XP
+    // Non-punitive guarantee, proven end-to-end (04_Game_Design.md
+    // §6-7, 06_System_Architecture.md §8.1): unmarking a problem
+    // solved earlier today must NOT reverse the streak that solve
+    // already earned.
+    expect(body.streak).toEqual({ current: 1, longest: 1 });
 
     const reversedEntry = await prisma.xPLedgerEntry.findFirst({
       where: { problemProgress: { problemId: mediumProblemId } }
